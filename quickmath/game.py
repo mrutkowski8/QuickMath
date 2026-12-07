@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from enum import StrEnum
+from math import isqrt
 from random import Random, randint
 
 
@@ -27,54 +28,110 @@ class Problem:
 
 
 @dataclass(frozen=True)
-class Limits:
-    addend: int
-    factor: int
-    square_base: int
-    delta_a: int
-    delta_bc: int
+class IntRange:
+    minimum: int
+    maximum: int
+
+    def __post_init__(self) -> None:
+        if type(self.minimum) is not int or type(self.maximum) is not int:
+            raise ValueError("range bounds must be integers")
+        if self.minimum > self.maximum:
+            raise ValueError("range minimum must be at most its maximum")
+
+
+@dataclass(frozen=True)
+class ProblemRanges:
+    addition_left: IntRange
+    addition_right: IntRange
+    subtraction_left: IntRange
+    subtraction_right: IntRange
+    multiplication_left: IntRange
+    multiplication_right: IntRange
+    division_divisor: IntRange
+    division_quotient: IntRange
+    square_max_result: int
+    square_root_result: IntRange
+    delta_a: IntRange
+    delta_b: IntRange
+    delta_c: IntRange
+
+    def __post_init__(self) -> None:
+        if self.division_divisor.minimum <= 0 <= self.division_divisor.maximum:
+            raise ValueError("divisor range must exclude zero")
+        if type(self.square_max_result) is not int or self.square_max_result < 1:
+            raise ValueError("square result limit must be a positive integer")
+        if self.square_root_result.minimum < 0:
+            raise ValueError("square root result range must be nonnegative")
+        if self.delta_a.minimum <= 0 <= self.delta_a.maximum:
+            raise ValueError("delta coefficient a range must exclude zero")
+
+
+def _preset_ranges(
+    addend: int, factor: int, square_base: int, delta_a: int, delta_bc: int
+) -> ProblemRanges:
+    addends = IntRange(1, addend)
+    factors = IntRange(1, factor)
+    delta_bc_range = IntRange(-delta_bc, delta_bc)
+    return ProblemRanges(
+        addition_left=addends,
+        addition_right=addends,
+        subtraction_left=addends,
+        subtraction_right=addends,
+        multiplication_left=factors,
+        multiplication_right=factors,
+        division_divisor=factors,
+        division_quotient=factors,
+        square_max_result=square_base**2,
+        square_root_result=IntRange(1, square_base),
+        delta_a=IntRange(1, delta_a),
+        delta_b=delta_bc_range,
+        delta_c=delta_bc_range,
+    )
 
 
 LIMITS = {
-    Difficulty.EASY: Limits(addend=10, factor=5, square_base=10, delta_a=2, delta_bc=5),
-    Difficulty.MEDIUM: Limits(addend=50, factor=10, square_base=20, delta_a=5, delta_bc=10),
-    Difficulty.HARD: Limits(addend=100, factor=15, square_base=30, delta_a=10, delta_bc=20),
+    Difficulty.EASY: _preset_ranges(addend=10, factor=5, square_base=10, delta_a=2, delta_bc=5),
+    Difficulty.MEDIUM: _preset_ranges(addend=50, factor=10, square_base=20, delta_a=5, delta_bc=10),
+    Difficulty.HARD: _preset_ranges(addend=100, factor=15, square_base=30, delta_a=10, delta_bc=20),
 }
 
 
 def generate_problem(
-    operation: Operation, difficulty: Difficulty, rng: Random | None = None
+    operation: Operation, difficulty: Difficulty | ProblemRanges, rng: Random | None = None
 ) -> Problem:
-    limits = LIMITS[difficulty]
+    ranges = difficulty if isinstance(difficulty, ProblemRanges) else LIMITS[difficulty]
     draw = rng.randint if rng is not None else randint
+
+    def draw_range(bounds: IntRange) -> int:
+        return draw(bounds.minimum, bounds.maximum)
 
     match operation:
         case Operation.ADDITION:
-            left = draw(1, limits.addend)
-            right = draw(1, limits.addend)
+            left = draw_range(ranges.addition_left)
+            right = draw_range(ranges.addition_right)
             return Problem(operation, f"{left} + {right}", left + right)
         case Operation.SUBTRACTION:
-            left = draw(1, limits.addend)
-            right = draw(1, limits.addend)
+            left = draw_range(ranges.subtraction_left)
+            right = draw_range(ranges.subtraction_right)
             return Problem(operation, f"{left} − {right}", left - right)
         case Operation.MULTIPLICATION:
-            left = draw(1, limits.factor)
-            right = draw(1, limits.factor)
+            left = draw_range(ranges.multiplication_left)
+            right = draw_range(ranges.multiplication_right)
             return Problem(operation, f"{left} × {right}", left * right)
         case Operation.DIVISION:
-            divisor = draw(1, limits.factor)
-            quotient = draw(1, limits.factor)
+            divisor = draw_range(ranges.division_divisor)
+            quotient = draw_range(ranges.division_quotient)
             return Problem(operation, f"{divisor * quotient} ÷ {divisor}", quotient)
         case Operation.SQUARE:
-            base = draw(1, limits.square_base)
+            base = draw(1, isqrt(ranges.square_max_result))
             return Problem(operation, f"{base}²", base**2)
         case Operation.SQUARE_ROOT:
-            root = draw(1, limits.square_base)
+            root = draw_range(ranges.square_root_result)
             return Problem(operation, f"√{root**2}", root)
         case Operation.DELTA:
-            a = draw(1, limits.delta_a)
-            b = draw(-limits.delta_bc, limits.delta_bc)
-            c = draw(-limits.delta_bc, limits.delta_bc)
+            a = draw_range(ranges.delta_a)
+            b = draw_range(ranges.delta_b)
+            c = draw_range(ranges.delta_c)
             return Problem(operation, f"Δ (a = {a}, b = {b}, c = {c})", b**2 - 4 * a * c)
 
     raise ValueError("unknown operation")

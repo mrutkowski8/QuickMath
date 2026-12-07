@@ -160,6 +160,7 @@ class GameRound:
         self._difficulty = difficulty
         self._rng = rng if rng is not None else Random()
         self._clock = clock
+        self._solved_by_operation = dict.fromkeys(self._operations, 0)
         self._current_problem = self._draw_problem()
         self._deadline = self._clock() + duration_seconds
 
@@ -175,11 +176,28 @@ class GameRound:
     def current_problem(self) -> Problem | None:
         return None if self.is_over else self._current_problem
 
-    def submit_answer(self, answer: int) -> bool:
-        if self.is_over or answer != self._current_problem.answer:
+    @property
+    def solved_by_operation(self) -> dict[Operation, int]:
+        return self._solved_by_operation.copy()
+
+    @property
+    def score(self) -> int:
+        return sum(self._solved_by_operation.values())
+
+    def submit_answer(self, answer: int | str) -> bool:
+        if self.is_over:
+            return False
+        if isinstance(answer, str):
+            try:
+                answer = int(answer)
+            except ValueError:
+                return False
+        if answer != self._current_problem.answer:
             return False
 
+        operation = self._current_problem.operation
         self._current_problem = self._draw_problem()
+        self._solved_by_operation[operation] += 1
         return True
 
     def _draw_problem(self) -> Problem:

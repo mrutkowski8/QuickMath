@@ -1,7 +1,9 @@
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from math import isqrt
 from random import Random, randint
+from time import monotonic
 
 
 class Operation(StrEnum):
@@ -95,6 +97,8 @@ LIMITS = {
     Difficulty.HARD: _preset_ranges(addend=100, factor=15, square_base=30, delta_a=10, delta_bc=20),
 }
 
+ROUND_DURATIONS = (30, 60, 120)
+
 
 def generate_problem(
     operation: Operation, difficulty: Difficulty | ProblemRanges, rng: Random | None = None
@@ -135,3 +139,49 @@ def generate_problem(
             return Problem(operation, f"Δ (a = {a}, b = {b}, c = {c})", b**2 - 4 * a * c)
 
     raise ValueError("unknown operation")
+
+
+class GameRound:
+    def __init__(
+        self,
+        operations: Sequence[Operation],
+        difficulty: Difficulty | ProblemRanges,
+        duration_seconds: int,
+        *,
+        rng: Random | None = None,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        self._operations = tuple(dict.fromkeys(operations))
+        if not self._operations:
+            raise ValueError("select at least one operation")
+        if type(duration_seconds) is not int or duration_seconds not in ROUND_DURATIONS:
+            raise ValueError("round duration must be 30, 60 or 120 seconds")
+
+        self._difficulty = difficulty
+        self._rng = rng if rng is not None else Random()
+        self._clock = clock
+        self._current_problem = self._draw_problem()
+        self._deadline = self._clock() + duration_seconds
+
+    @property
+    def remaining_seconds(self) -> float:
+        return max(0.0, self._deadline - self._clock())
+
+    @property
+    def is_over(self) -> bool:
+        return self.remaining_seconds == 0
+
+    @property
+    def current_problem(self) -> Problem | None:
+        return None if self.is_over else self._current_problem
+
+    def submit_answer(self, answer: int) -> bool:
+        if self.is_over or answer != self._current_problem.answer:
+            return False
+
+        self._current_problem = self._draw_problem()
+        return True
+
+    def _draw_problem(self) -> Problem:
+        operation = self._rng.choice(self._operations)
+        return generate_problem(operation, self._difficulty, self._rng)

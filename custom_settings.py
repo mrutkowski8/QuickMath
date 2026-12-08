@@ -3,7 +3,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings
 
-from game import IntRange, Operation, ProblemRanges
+from game import ROUND_DURATIONS, Difficulty, IntRange, Operation, ProblemRanges
+from leaderboard import ScoreCategory
 
 
 class UserSettings:
@@ -20,8 +21,22 @@ class UserSettings:
         text = self._settings.value("round/customSeconds", "90", type=str)
         return self._normalize_custom_time(text) or "90"
 
+    @property
+    def leaderboard_category(self) -> ScoreCategory:
+        name = self._settings.value("leaderboard/difficulty", Difficulty.EASY.value, type=str)
+        try:
+            difficulty = Difficulty(name)
+        except ValueError:
+            difficulty = Difficulty.EASY
+        seconds = self._settings.value("leaderboard/seconds", 60, type=int)
+        return ScoreCategory(difficulty, seconds if seconds in ROUND_DURATIONS else 60)
+
     def remember_theme(self, mode: str) -> None:
         self._settings.setValue("appearance/theme", mode)
+
+    def remember_leaderboard_category(self, category: ScoreCategory) -> None:
+        self._settings.setValue("leaderboard/difficulty", category.difficulty.value)
+        self._settings.setValue("leaderboard/seconds", category.seconds)
 
     def remember_custom_time(self, text: str) -> bool:
         normalized = self._normalize_custom_time(text)

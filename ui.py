@@ -6,6 +6,7 @@ from html import escape
 from math import ceil
 from pathlib import Path
 from sqlite3 import Error as DatabaseError
+from uuid import uuid4
 
 from PySide6.QtCore import (
     QAbstractAnimation, QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRect, QSequentialAnimationGroup, QSize,
@@ -31,6 +32,7 @@ from leaderboard import Leaderboard, ScoreCategory
 
 APP_TITLE = "QuickMath"
 GAME_DIRECTORY = Path(__file__).resolve().parent
+SIDE_HEADING_HEIGHT = 32
 OPERATION_LABELS = {
     Operation.ADDITION: "Addition",
     Operation.SUBTRACTION: "Subtraction",
@@ -191,13 +193,15 @@ class _ThemeButton(QPushButton):
 
 
 class _LeaderboardPanel(QFrame):
-    def __init__(self, appearance: Appearance, leaderboard: Leaderboard) -> None:
+    def __init__(self, appearance: Appearance, leaderboard: Leaderboard, settings: UserSettings) -> None:
         super().__init__(objectName="card")
         self._appearance = appearance
         self._leaderboard = leaderboard
-        self._category = ScoreCategory(Difficulty.EASY, 60)
+        self._settings_store = settings
+        self._category = settings.leaderboard_category
 
         self.heading = QWidget()
+        self.heading.setFixedHeight(SIDE_HEADING_HEIGHT)
         title_row = QHBoxLayout(self.heading)
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
@@ -211,11 +215,11 @@ class _LeaderboardPanel(QFrame):
         self._filter_button.setMenu(self._filter_menu())
         self._filter_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         for button in (self._refresh_button, self._filter_button):
-            button.setFixedSize(32, 32)
+            button.setFixedSize(SIDE_HEADING_HEIGHT, SIDE_HEADING_HEIGHT)
             button.setIconSize(QSize(18, 18))
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         title_row.addWidget(self._refresh_button)
-        title_row.addWidget(QLabel("Leaderboard", objectName="heading"))
+        title_row.addWidget(QLabel("Leaderboard", objectName="heading", alignment=Qt.AlignmentFlag.AlignCenter))
         title_row.addWidget(self._filter_button)
 
         layout = QVBoxLayout(self)
@@ -278,11 +282,14 @@ class _LeaderboardPanel(QFrame):
         menu.addAction(heading)
 
     def _select_difficulty(self, action: QAction) -> None:
-        self._category = replace(self._category, difficulty=Difficulty(action.data()))
-        self.refresh()
+        self._set_category(replace(self._category, difficulty=Difficulty(action.data())))
 
     def _select_duration(self, action: QAction) -> None:
-        self._category = replace(self._category, seconds=action.data())
+        self._set_category(replace(self._category, seconds=action.data()))
+
+    def _set_category(self, category: ScoreCategory) -> None:
+        self._category = category
+        self._settings_store.remember_leaderboard_category(category)
         self.refresh()
 
     def update_theme_icons(self) -> None:
@@ -362,10 +369,12 @@ class _Menu(QWidget):
         branding.addWidget(brand_logo)
         branding.addWidget(QLabel(APP_TITLE, objectName="brand"))
         title_alignment = Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom
-        self.leaderboard = _LeaderboardPanel(appearance, leaderboard)
+        self.leaderboard = _LeaderboardPanel(appearance, leaderboard, settings)
         columns.addWidget(self.leaderboard.heading, 0, 0, title_alignment)
         columns.addWidget(heading, 0, 1, title_alignment)
-        columns.addWidget(QLabel("Profile", objectName="heading"), 0, 2, title_alignment)
+        profile_heading = QLabel("Profile", objectName="heading", alignment=Qt.AlignmentFlag.AlignCenter)
+        profile_heading.setFixedHeight(SIDE_HEADING_HEIGHT)
+        columns.addWidget(profile_heading, 0, 2, title_alignment)
 
         columns.addWidget(self.leaderboard, 1, 0)
         columns.addWidget(self._settings(), 1, 1)
@@ -842,38 +851,44 @@ class _ResultsView(QWidget):
 
     def _add_score_form(self, layout: QVBoxLayout, submit_score: Callable[[str], None]) -> None:
         layout.addWidget(_divider())
-        label = QLabel("Enter your name for the scoreboard")
+        label = QLabel("Enter your name for the leaderboard")
         name = QLineEdit(placeholderText="Your name")
         self._name_input = name
         label.setBuddy(name)
         layout.addWidget(label)
-        submit = QPushButton("Submit score")
-        submit.setEnabled(False)
+        submit = QPushButton("Submit to leaderboard")
         controls = QHBoxLayout()
         controls.addWidget(name, 1)
         controls.addWidget(submit)
         layout.addLayout(controls)
-        status = QLabel(wordWrap=True)
+        status = QStackedWidget()
+        error = QLabel(objectName="error", wordWrap=True)
+        saved = QLabel("Score saved.")
+        status.addWidget(error)
+        status.addWidget(saved)
+        status.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         status.setMinimumHeight(18)
         layout.addWidget(status)
-
-        def update_button(text: str) -> None:
-            submit.setEnabled(bool(text.strip()) and not name.isReadOnly())
 
         def save() -> None:
             if not submit.isEnabled():
                 return
+            player_name = name.text().strip()
+            if not player_name:
+                error.setText("Please enter your name")
+                name.setFocus()
+                return
             submit.setEnabled(False)
             try:
-                submit_score(name.text().strip())
+                submit_score(player_name)
             except (DatabaseError, OSError):
-                status.setText("Could not save this score. Try again.")
+                error.setText("Could not save this score. Try again.")
                 submit.setEnabled(True)
             else:
                 name.setReadOnly(True)
-                status.setText("Score saved.")
+                status.setCurrentWidget(saved)
 
-        name.textChanged.connect(update_button)
+        name.textChanged.connect(lambda _: error.clear())
         name.returnPressed.connect(save)
         submit.clicked.connect(save)
 
@@ -989,7 +1004,9 @@ class QuickMath(QMainWindow):
     def _show_results(self, game_round: GameRound, category: ScoreCategory | None) -> None:
         if self._transition is not None:
             return
-        submit_score = partial(self._leaderboard.record, category, game_round.score) if category is not None else None
+        submit_score = None
+        if category is not None:
+            submit_score = partial(self._leaderboard.record, category, game_round.score, submission_id=uuid4().hex)
         results = _ResultsView(game_round, self._appearance.exit_icon, submit_score=submit_score)
         results.back_requested.connect(self._show_menu)
         self._set_page(results, results.focus_default)

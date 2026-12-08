@@ -13,7 +13,9 @@ class ScoreCategory:
     seconds: int
 
     def __post_init__(self) -> None:
-        if self.seconds not in ROUND_DURATIONS:
+        if not isinstance(self.difficulty, Difficulty):
+            raise ValueError("a leaderboard requires a preset difficulty")
+        if type(self.seconds) is not int or self.seconds not in ROUND_DURATIONS:
             raise ValueError("a leaderboard requires a preset duration")
 
 
@@ -36,28 +38,37 @@ class Leaderboard:
                     difficulty TEXT NOT NULL,
                     duration INTEGER NOT NULL,
                     points INTEGER NOT NULL CHECK (points >= 0),
-                    player_name TEXT NOT NULL DEFAULT ''
+                    player_name TEXT NOT NULL DEFAULT '',
+                    submission_id TEXT
                 )
             """)
-            player_column = "SELECT 1 FROM pragma_table_info('scores') WHERE name = 'player_name'"
-            if connection.execute(player_column).fetchone() is None:
+            column_names = "SELECT name FROM pragma_table_info('scores')"
+            columns = {name for (name,) in connection.execute(column_names)}
+            if not {"player_name", "submission_id"} <= columns:
                 # Another instance may upgrade the table while this instance waits for the lock.
                 connection.execute("BEGIN IMMEDIATE")
-                if connection.execute(player_column).fetchone() is None:
+                columns = {name for (name,) in connection.execute(column_names)}
+                if "player_name" not in columns:
                     connection.execute("ALTER TABLE scores ADD COLUMN player_name TEXT NOT NULL DEFAULT ''")
+                if "submission_id" not in columns:
+                    connection.execute("ALTER TABLE scores ADD COLUMN submission_id TEXT")
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS scores_by_category ON scores (difficulty, duration, points DESC)
             """)
+            connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS scores_by_submission ON scores (submission_id)")
             yield connection
 
-    def record(self, category: ScoreCategory, points: int, player_name: str) -> None:
+    def record(
+        self, category: ScoreCategory, points: int, player_name: str, *, submission_id: str | None = None,
+    ) -> None:
         player_name = player_name.strip()
         if not player_name:
-            raise ValueError("enter a name for the scoreboard")
+            raise ValueError("enter a name for the leaderboard")
         with self._connection() as connection:
             connection.execute(
-                "INSERT INTO scores (difficulty, duration, points, player_name) VALUES (?, ?, ?, ?)",
-                (category.difficulty.value, category.seconds, points, player_name),
+                "INSERT INTO scores (difficulty, duration, points, player_name, submission_id) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(submission_id) DO NOTHING",
+                (category.difficulty.value, category.seconds, points, player_name, submission_id),
             )
 
     def top_scores(self, category: ScoreCategory) -> list[ScoreEntry]:

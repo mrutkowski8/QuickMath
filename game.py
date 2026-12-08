@@ -154,15 +154,19 @@ class GameRound:
         self._operations = tuple(dict.fromkeys(operations))
         if not self._operations:
             raise ValueError("select at least one operation")
-        if type(duration_seconds) is not int or duration_seconds not in ROUND_DURATIONS:
-            raise ValueError("round duration must be 30, 60 or 120 seconds")
+        if type(duration_seconds) is not int or duration_seconds <= 0:
+            raise ValueError("round duration must be a positive whole number of seconds")
+        try:
+            duration = float(duration_seconds)
+        except OverflowError:
+            raise ValueError("round duration is too large") from None
 
         self._difficulty = difficulty
         self._rng = rng if rng is not None else Random()
         self._clock = clock
         self._solved_by_operation = dict.fromkeys(self._operations, 0)
         self._current_problem = self._draw_problem()
-        self._deadline = self._clock() + duration_seconds
+        self._deadline = self._clock() + duration
 
     @property
     def remaining_seconds(self) -> float:

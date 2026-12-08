@@ -29,3 +29,5 @@
 python -m quickmath
 ```
 
+# **CREDITS**
+### game is **heavily inspired** with https://arithmetic.zetamac.com/ 

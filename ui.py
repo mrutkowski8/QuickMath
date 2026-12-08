@@ -3,7 +3,7 @@ from collections.abc import Callable
 from math import ceil
 from tkinter import ttk
 
-from .game import ROUND_DURATIONS, Difficulty, GameRound, Operation
+from game import ROUND_DURATIONS, Difficulty, GameRound, Operation
 
 
 OPERATION_LABELS = {

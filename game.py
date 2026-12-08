@@ -13,6 +13,7 @@ class Operation(StrEnum):
     DIVISION = "division"
     SQUARE = "square"
     SQUARE_ROOT = "square_root"
+    REMAINDER = "remainder"
     DELTA = "delta"
 
 
@@ -56,6 +57,8 @@ class ProblemRanges:
     delta_a: IntRange
     delta_b: IntRange
     delta_c: IntRange
+    remainder_dividend: IntRange = IntRange(1, 25)
+    remainder_divisor: IntRange = IntRange(2, 5)
 
     def __post_init__(self) -> None:
         if self.division_divisor.minimum <= 0 <= self.division_divisor.maximum:
@@ -66,6 +69,10 @@ class ProblemRanges:
             raise ValueError("square root result range must be nonnegative")
         if self.delta_a.minimum <= 0 <= self.delta_a.maximum:
             raise ValueError("delta coefficient a range must exclude zero")
+        if self.remainder_dividend.minimum < 0:
+            raise ValueError("remainder dividend must be nonnegative")
+        if self.remainder_divisor.minimum < 1:
+            raise ValueError("remainder divisor must be positive")
 
 
 def _preset_ranges(
@@ -88,6 +95,8 @@ def _preset_ranges(
         delta_a=IntRange(1, delta_a),
         delta_b=delta_bc_range,
         delta_c=delta_bc_range,
+        remainder_dividend=IntRange(1, factor**2),
+        remainder_divisor=IntRange(2, factor),
     )
 
 
@@ -132,6 +141,10 @@ def generate_problem(
         case Operation.SQUARE_ROOT:
             root = draw_range(ranges.square_root_result)
             return Problem(operation, f"√{root**2}", root)
+        case Operation.REMAINDER:
+            dividend = draw_range(ranges.remainder_dividend)
+            divisor = draw_range(ranges.remainder_divisor)
+            return Problem(operation, f"{dividend} mod {divisor}", dividend % divisor)
         case Operation.DELTA:
             a = draw_range(ranges.delta_a)
             b = draw_range(ranges.delta_b)

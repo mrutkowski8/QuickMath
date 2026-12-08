@@ -14,6 +14,7 @@ OPERATION_LABELS = {
     Operation.DIVISION: "Division",
     Operation.SQUARE: "Squares",
     Operation.SQUARE_ROOT: "Square roots",
+    Operation.REMAINDER: "Remainder",
     Operation.DELTA: "Discriminant (Δ)",
 }
 DIFFICULTY_LABELS = {
@@ -39,6 +40,7 @@ RANGE_FIELDS = {
     Operation.DIVISION: (("division_divisor", "Divisor"), ("division_quotient", "Quotient")),
     Operation.SQUARE: (("square_max_result", "Square result"),),
     Operation.SQUARE_ROOT: (("square_root_result", "Square root value"),),
+    Operation.REMAINDER: (("remainder_dividend", "Dividend"), ("remainder_divisor", "Divisor")),
     Operation.DELTA: (
         ("delta_a", "Coefficient a"),
         ("delta_b", "Coefficient b"),
@@ -66,6 +68,16 @@ RANGE_MODEL_ERRORS = {
         "delta_a",
         "The range for coefficient a must exclude zero.",
     ),
+    "remainder dividend must be nonnegative": (
+        Operation.REMAINDER,
+        "remainder_dividend",
+        "The dividend must be zero or greater.",
+    ),
+    "remainder divisor must be positive": (
+        Operation.REMAINDER,
+        "remainder_divisor",
+        "The divisor must be positive.",
+    ),
 }
 
 
@@ -87,7 +99,7 @@ class QuickMath(ttk.Frame):
 
         operations = ttk.LabelFrame(self._settings, text="Operations", padding=(12, 8))
         operations.pack(fill="x", pady=(16, 8))
-        operations.columnconfigure((0, 1), weight=1)
+        operations.columnconfigure((0, 1), weight=1, uniform="operations")
         for index, (operation, label) in enumerate(OPERATION_LABELS.items()):
             ttk.Checkbutton(
                 operations, text=label, variable=self._selected[operation], command=self._clear_error

@@ -7,6 +7,7 @@ from tkinter import simpledialog, ttk
 from game import LIMITS, ROUND_DURATIONS, Difficulty, GameRound, IntRange, Operation, ProblemRanges
 
 
+APP_TITLE = "quickMath"
 OPERATION_LABELS = {
     Operation.ADDITION: "Addition",
     Operation.SUBTRACTION: "Subtraction",
@@ -24,7 +25,7 @@ DIFFICULTY_LABELS = {
 }
 CUSTOM_DIFFICULTY = "custom"
 CUSTOM_DURATION = 0
-DEFAULT_OPERATIONS = (
+CLASSIC_OPERATIONS = (
     Operation.ADDITION,
     Operation.SUBTRACTION,
     Operation.MULTIPLICATION,
@@ -84,75 +85,122 @@ RANGE_MODEL_ERRORS = {
 class QuickMath(ttk.Frame):
     def __init__(self, parent: tk.Tk) -> None:
         super().__init__(parent, padding=24)
-        self._selected = {
-            operation: tk.BooleanVar(self, value=operation in DEFAULT_OPERATIONS)
-            for operation in Operation
-        }
         self._difficulty = tk.StringVar(self, value=Difficulty.EASY)
+        self._custom_operations = CLASSIC_OPERATIONS
         self._custom_ranges = LIMITS[Difficulty.EASY]
         self._duration = tk.IntVar(self, value=60)
         self._custom_duration = tk.StringVar(self, value="90")
         self._error = tk.StringVar(self)
 
         self._settings = ttk.Frame(self)
-        ttk.Label(self._settings, text="Round settings", style="Heading.TLabel").pack(anchor="w")
+        theme_button = ttk.Button(self._settings, text="Light / Dark")
+        theme_button.state(["disabled"])
+        theme_button.pack(anchor="nw")
 
-        operations = ttk.LabelFrame(self._settings, text="Operations", padding=(12, 8))
-        operations.pack(fill="x", pady=(16, 8))
-        operations.columnconfigure((0, 1), weight=1, uniform="operations")
-        for index, (operation, label) in enumerate(OPERATION_LABELS.items()):
-            ttk.Checkbutton(
-                operations, text=label, variable=self._selected[operation], command=self._clear_error
-            ).grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 12), pady=2)
+        layout = ttk.Frame(self._settings)
+        layout.pack()
+        layout.columnconfigure(0, minsize=272)
+        layout.columnconfigure(1, minsize=384)
+        layout.columnconfigure(2, minsize=224)
+        ttk.Label(layout, text="Leaderboard", style="Heading.TLabel").grid(
+            row=0, column=0, sticky="s", padx=(0, 16), pady=(8, 24)
+        )
+        ttk.Label(layout, text=APP_TITLE, style="Title.TLabel").grid(
+            row=0, column=1, pady=(8, 24)
+        )
+        ttk.Label(layout, text="Profile", style="Heading.TLabel").grid(
+            row=0, column=2, sticky="s", padx=(16, 0), pady=(8, 24)
+        )
 
-        difficulty = ttk.LabelFrame(self._settings, text="Difficulty", padding=(12, 8))
-        difficulty.pack(fill="x", pady=(0, 8))
-        choices = {**DIFFICULTY_LABELS, CUSTOM_DIFFICULTY: "Custom"}
-        for column, (level, label) in enumerate(choices.items()):
+        leaderboard = ttk.Frame(layout, padding=16, borderwidth=1, relief="solid")
+        leaderboard.grid(row=1, column=0, sticky="nsew", padx=(0, 16))
+        preset_durations = {seconds: f"{seconds} s" for seconds in ROUND_DURATIONS}
+        filter_options = (
+            ("Difficulty", DIFFICULTY_LABELS.values()),
+            ("Time", preset_durations.values()),
+        )
+        for label, options in filter_options:
+            ttk.Label(leaderboard, text=label).pack(anchor="w")
+            filter_row = ttk.Frame(leaderboard)
+            filter_row.pack(fill="x", pady=(4, 12))
+            for column, option in enumerate(options):
+                filter_row.columnconfigure(column, weight=1, uniform="filters")
+                button = ttk.Button(filter_row, text=option, width=0)
+                button.state(["disabled"])
+                button.grid(row=0, column=column, sticky="ew", padx=2)
+        ttk.Separator(leaderboard).pack(fill="x")
+
+        menu = ttk.Frame(layout, padding=16, borderwidth=1, relief="solid")
+        menu.grid(row=1, column=1, sticky="nsew")
+
+        difficulty = ttk.LabelFrame(menu, text="Difficulty", padding=(12, 8))
+        difficulty.pack(fill="x", pady=(0, 16))
+        difficulty.columnconfigure(0, weight=1)
+        for row, (level, label) in enumerate(DIFFICULTY_LABELS.items()):
             ttk.Radiobutton(
                 difficulty, text=label, variable=self._difficulty, value=level,
-                command=self._refresh_custom_controls,
-            ).grid(row=0, column=column, sticky="w", padx=(0, 12))
-        self._ranges_button = ttk.Button(
-            difficulty, text="Edit ranges…", command=self._edit_ranges
-        )
-        self._ranges_button.grid(row=0, column=4, sticky="e")
+                command=self._clear_error, style="Difficulty.TRadiobutton",
+            ).grid(row=row, column=0, sticky="ew", pady=3)
+            _PresetInfoButton(difficulty, level).grid(row=row, column=1, sticky="e", pady=3)
 
-        duration = ttk.LabelFrame(self._settings, text="Round duration", padding=(12, 8))
-        duration.pack(fill="x", pady=(0, 12))
-        durations = {seconds: f"{seconds} s" for seconds in ROUND_DURATIONS}
-        durations[CUSTOM_DURATION] = "Custom"
+        custom_row = len(DIFFICULTY_LABELS)
+        ttk.Radiobutton(
+            difficulty, text="Custom", variable=self._difficulty, value=CUSTOM_DIFFICULTY,
+            command=self._clear_error, style="Difficulty.TRadiobutton",
+        ).grid(row=custom_row, column=0, sticky="ew", pady=3)
+        ttk.Button(
+            difficulty, text="⚙", width=3, command=self._edit_custom, style="MenuIcon.TButton",
+        ).grid(row=custom_row, column=1, sticky="e", pady=3)
+
+        duration = ttk.LabelFrame(menu, text="Time", padding=(12, 8))
+        duration.pack(fill="x", pady=(0, 16))
+        durations = {**preset_durations, CUSTOM_DURATION: "Custom"}
         for column, (seconds, label) in enumerate(durations.items()):
+            duration.columnconfigure(column, weight=1)
             ttk.Radiobutton(
                 duration, text=label, variable=self._duration, value=seconds,
-                command=self._refresh_custom_controls,
-            ).grid(row=0, column=column, sticky="w", padx=(0, 12))
-        self._duration_input = ttk.Frame(duration)
+                command=self._refresh_duration_input,
+            ).grid(row=0, column=column, sticky="w")
+        self._duration_input = ttk.Frame(duration, padding=(8, 0, 0, 0))
         self._duration_entry = ttk.Entry(
             self._duration_input, textvariable=self._custom_duration, width=8, justify="right"
         )
         self._duration_entry.pack(side="left")
         ttk.Label(self._duration_input, text="s").pack(side="left", padx=(4, 0))
-        self._duration_input.grid(row=0, column=4, sticky="e")
+        custom_duration_column = len(durations)
+        self._duration_input.grid(row=0, column=custom_duration_column, sticky="e")
 
-        actions = ttk.Frame(self._settings)
-        actions.pack(fill="x", pady=(4, 0))
-        ttk.Button(actions, text="Start round", command=self._start_round).pack(side="right")
-        ttk.Label(actions, textvariable=self._error, foreground="#a61b1b").pack(side="left")
-        self.update_idletasks()
-        option_width = max(
-            widget.winfo_reqwidth()
-            for group in (difficulty, duration)
-            for widget in group.winfo_children()
-            if isinstance(widget, ttk.Radiobutton)
+        ttk.Button(menu, text="Play", command=self._start_round, style="Play.TButton").pack(fill="x")
+        ttk.Label(menu, textvariable=self._error, foreground="#a61b1b", wraplength=320).pack(
+            fill="x", pady=(8, 0)
         )
-        control_height = max(self._ranges_button.winfo_reqheight(), self._duration_input.winfo_reqheight())
-        for group, control in ((difficulty, self._ranges_button), (duration, self._duration_input)):
-            group.columnconfigure((0, 1, 2, 3), minsize=option_width + 12)
-            group.columnconfigure(4, weight=1, minsize=control.winfo_reqwidth())
-            group.rowconfigure(0, minsize=control_height)
-        self._refresh_custom_controls()
+
+        profile = ttk.Frame(layout, padding=16, borderwidth=1, relief="solid")
+        profile.grid(row=1, column=2, sticky="nsew", padx=(16, 0))
+        avatar = tk.Canvas(
+            profile, width=76, height=76, borderwidth=0, highlightthickness=0,
+            background=ttk.Style(self).lookup("TFrame", "background"),
+        )
+        avatar.create_oval(2, 2, 74, 74, outline="#707070", width=2)
+        avatar.pack(pady=(0, 12))
+        ttk.Label(profile, text="Streak  —").pack(anchor="w", pady=(0, 8))
+        ttk.Label(profile, text="XP").pack(anchor="w")
+        ttk.Progressbar(profile, mode="determinate", value=0).pack(fill="x", pady=(4, 12))
+        ttk.Separator(profile).pack(fill="x", pady=(0, 12))
+
+        ttk.Label(profile, text="High scores").pack(anchor="w", pady=(0, 4))
+        high_scores = ttk.Frame(profile)
+        high_scores.pack(fill="x")
+        high_scores.columnconfigure(0, weight=1)
+        for row, label in enumerate(DIFFICULTY_LABELS.values()):
+            ttk.Label(high_scores, text=label).grid(row=row, column=0, sticky="w", pady=2)
+            ttk.Label(high_scores, text="—").grid(row=row, column=1, sticky="e")
+
         self._show_settings()
+        self.update_idletasks()
+        duration.columnconfigure(custom_duration_column, minsize=self._duration_input.winfo_reqwidth())
+        duration.rowconfigure(0, minsize=self._duration_input.winfo_reqheight())
+        self._refresh_duration_input()
 
     def _clear_error(self) -> None:
         self._error.set("")
@@ -160,29 +208,22 @@ class QuickMath(ttk.Frame):
     def _show_settings(self) -> None:
         self._settings.pack(fill="both", expand=True)
 
-    def _refresh_custom_controls(self) -> None:
-        controls = (
-            (self._ranges_button, self._difficulty.get() == CUSTOM_DIFFICULTY),
-            (self._duration_input, self._duration.get() == CUSTOM_DURATION),
-        )
-        for control, visible in controls:
-            if visible:
-                control.grid()
-            else:
-                control.grid_remove()
+    def _refresh_duration_input(self) -> None:
+        if self._duration.get() == CUSTOM_DURATION:
+            self._duration_input.grid()
+            self._duration_entry.focus_set()
+        else:
+            self._duration_input.grid_remove()
         self._clear_error()
 
-    def _edit_ranges(self) -> None:
-        dialog = _RangesDialog(self.winfo_toplevel(), self._custom_ranges)
+    def _edit_custom(self) -> None:
+        self._difficulty.set(CUSTOM_DIFFICULTY)
+        self._clear_error()
+        dialog = _CustomDialog(self.winfo_toplevel(), self._custom_operations, self._custom_ranges)
         if dialog.result is not None:
-            self._custom_ranges = dialog.result
+            self._custom_operations, self._custom_ranges = dialog.result
 
     def _start_round(self) -> None:
-        operations = [operation for operation, selected in self._selected.items() if selected.get()]
-        if not operations:
-            self._error.set("Choose at least one operation.")
-            return
-
         seconds = self._duration.get()
         if seconds == CUSTOM_DURATION:
             try:
@@ -193,7 +234,10 @@ class QuickMath(ttk.Frame):
                 return
 
         level = self._difficulty.get()
-        difficulty = self._custom_ranges if level == CUSTOM_DIFFICULTY else Difficulty(level)
+        if level == CUSTOM_DIFFICULTY:
+            operations, difficulty = self._custom_operations, self._custom_ranges
+        else:
+            operations, difficulty = CLASSIC_OPERATIONS, Difficulty(level)
         try:
             game_round = GameRound(operations, difficulty, seconds)
         except ValueError as error:
@@ -207,12 +251,61 @@ class QuickMath(ttk.Frame):
         view.focus_answer()
 
 
-class _RangesDialog(simpledialog.Dialog):
-    def __init__(self, parent: tk.Misc, ranges: ProblemRanges) -> None:
-        self._ranges = ranges
-        super().__init__(parent, title="Custom ranges")
+class _PresetInfoButton(ttk.Button):
+    def __init__(self, parent: tk.Misc, difficulty: Difficulty) -> None:
+        super().__init__(parent, text="ⓘ", width=3, command=self._show_info, style="MenuIcon.TButton")
+        self._difficulty = difficulty
+        self._tooltip: tk.Toplevel | None = None
+        self.bind("<Enter>", self._show_info)
+        self.bind("<FocusIn>", self._show_info)
+        self.bind("<Leave>", self._hide_info)
+        self.bind("<FocusOut>", self._hide_info)
+        self.bind("<Unmap>", self._hide_info)
 
-    def body(self, master: tk.Frame) -> ttk.Combobox:
+    def _show_info(self, _event: tk.Event | None = None) -> None:
+        if self._tooltip is not None:
+            return
+
+        tooltip = tk.Toplevel(self)
+        self._tooltip = tooltip
+        tooltip.withdraw()
+        tooltip.overrideredirect(True)
+        tooltip.transient(self.winfo_toplevel())
+        content = ttk.Frame(tooltip, padding=(12, 8), borderwidth=1, relief="solid")
+        content.pack()
+
+        ranges = LIMITS[self._difficulty]
+        for operation in CLASSIC_OPERATIONS:
+            fields = []
+            for name, label in RANGE_FIELDS[operation]:
+                bounds = getattr(ranges, name)
+                fields.append(f"{label.lower()} {bounds.minimum} to {bounds.maximum}")
+            ttk.Label(content, text=f"{OPERATION_LABELS[operation]}  ·  {', '.join(fields)}").pack(
+                anchor="w", pady=2
+            )
+
+        tooltip.update_idletasks()
+        width, height = tooltip.winfo_reqwidth(), tooltip.winfo_reqheight()
+        x = self.winfo_rootx() + self.winfo_width() + 8
+        if x + width > self.winfo_screenwidth():
+            x = max(0, self.winfo_rootx() - width - 8)
+        y = max(0, min(self.winfo_rooty(), self.winfo_screenheight() - height))
+        tooltip.geometry(f"+{x}+{y}")
+        tooltip.deiconify()
+
+    def _hide_info(self, _event: tk.Event | None = None) -> None:
+        if self._tooltip is not None:
+            self._tooltip.destroy()
+            self._tooltip = None
+
+
+class _CustomDialog(simpledialog.Dialog):
+    def __init__(self, parent: tk.Misc, operations: tuple[Operation, ...], ranges: ProblemRanges) -> None:
+        self._operations = operations
+        self._ranges = ranges
+        super().__init__(parent, title="Custom difficulty")
+
+    def body(self, master: tk.Frame) -> ttk.Checkbutton:
         self._values: dict[str, tuple[tk.StringVar, ...]] = {}
         for fields in RANGE_FIELDS.values():
             for name, _ in fields:
@@ -222,7 +315,21 @@ class _RangesDialog(simpledialog.Dialog):
 
         panel = ttk.Frame(master, padding=(12, 8, 12, 0))
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="Operation").pack(anchor="w")
+
+        operations = ttk.LabelFrame(panel, text="Operations", padding=(12, 8))
+        operations.pack(fill="x", pady=(0, 12))
+        operations.columnconfigure((0, 1), weight=1)
+        self._selected = {
+            operation: tk.BooleanVar(self, value=operation in self._operations)
+            for operation in OPERATION_LABELS
+        }
+        for index, (operation, label) in enumerate(OPERATION_LABELS.items()):
+            ttk.Checkbutton(operations, text=label, variable=self._selected[operation]).grid(
+                row=index // 2, column=index % 2, sticky="w", padx=(0, 12), pady=2
+            )
+        self._first_operation = operations.winfo_children()[0]
+
+        ttk.Label(panel, text="Ranges for").pack(anchor="w")
         self._operation = ttk.Combobox(panel, state="readonly", values=tuple(OPERATION_LABELS.values()))
         self._operation.current(0)
         self._operation.bind("<<ComboboxSelected>>", self._show_fields)
@@ -235,7 +342,7 @@ class _RangesDialog(simpledialog.Dialog):
             fill="x", pady=(8, 0)
         )
         self._show_fields()
-        return self._operation
+        return self._first_operation
 
     def buttonbox(self) -> None:
         buttons = ttk.Frame(self, padding=(12, 0, 12, 12))
@@ -272,6 +379,12 @@ class _RangesDialog(simpledialog.Dialog):
         return False
 
     def validate(self) -> bool:
+        operations = tuple(operation for operation, selected in self._selected.items() if selected.get())
+        if not operations:
+            self.initial_focus = self._first_operation
+            self._error.set("Choose at least one operation.")
+            return False
+
         updates: dict[str, IntRange | int] = {}
         for operation, fields in RANGE_FIELDS.items():
             for name, label in fields:
@@ -286,7 +399,7 @@ class _RangesDialog(simpledialog.Dialog):
                     return self._show_error(operation, name, f"The minimum exceeds the maximum for {label.lower()}.")
 
         try:
-            self.result = replace(self._ranges, **updates)
+            ranges = replace(self._ranges, **updates)
         except ValueError as error:
             details = RANGE_MODEL_ERRORS.get(str(error))
             if details is not None:
@@ -294,6 +407,7 @@ class _RangesDialog(simpledialog.Dialog):
             self.initial_focus = self._operation
             self._error.set("Check the ranges and try again.")
             return False
+        self.result = operations, ranges
         return True
 
 
@@ -305,6 +419,7 @@ class _RoundView(ttk.Frame):
         self._round = game_round
         self._return_to_settings = return_to_settings
         self._answer = tk.StringVar(self)
+        self._timer_job: str | None = None
 
         status = ttk.Frame(self)
         status.pack(fill="x")
@@ -312,6 +427,8 @@ class _RoundView(ttk.Frame):
         self._timer.pack(side="left")
         self._score = ttk.Label(status)
         self._score.pack(side="right")
+
+        ttk.Button(self, text="Exit round", command=self._go_back).pack(side="bottom", pady=(12, 0))
 
         problem = ttk.Frame(self)
         problem.pack(expand=True)
@@ -321,7 +438,7 @@ class _RoundView(ttk.Frame):
         self._entry = ttk.Entry(problem, textvariable=self._answer, justify="center", width=16)
         self._entry.pack()
 
-        self._trace = self._answer.trace_add("write", self._answer_changed)
+        self._trace: str | None = self._answer.trace_add("write", self._answer_changed)
         self._show_problem()
         self._update_timer()
 
@@ -340,14 +457,27 @@ class _RoundView(ttk.Frame):
             self._show_problem()
 
     def _update_timer(self) -> None:
+        self._timer_job = None
         seconds = ceil(self._round.remaining_seconds)
         if seconds:
             self._timer.configure(text=f"Time  {seconds} s")
-            self.after(100, self._update_timer)
+            self._timer_job = self.after(100, self._update_timer)
             return
 
-        self._answer.trace_remove("write", self._trace)
+        self._stop_updates()
         self._show_results()
+
+    def _stop_updates(self) -> None:
+        if self._timer_job is not None:
+            self.after_cancel(self._timer_job)
+            self._timer_job = None
+        if self._trace is not None:
+            self._answer.trace_remove("write", self._trace)
+            self._trace = None
+
+    def destroy(self) -> None:
+        self._stop_updates()
+        super().destroy()
 
     def _show_results(self) -> None:
         for widget in self.winfo_children():
@@ -381,12 +511,19 @@ class _RoundView(ttk.Frame):
 
 def main() -> None:
     root = tk.Tk()
-    root.title("QuickMath")
+    root.title(APP_TITLE)
     style = ttk.Style(root)
+    style.configure("Title.TLabel", font=("Segoe UI", 36, "bold"))
     style.configure("Heading.TLabel", font=("Segoe UI", 18, "bold"))
     style.configure("Problem.TLabel", font=("Segoe UI", 22, "bold"))
+    style.configure("Difficulty.TRadiobutton", font=("Segoe UI", 13), padding=(6, 8))
+    style.configure("MenuIcon.TButton", font=("Segoe UI Symbol", 13))
+    style.configure("Play.TButton", font=("Segoe UI", 14, "bold"), padding=(12, 10))
     app = QuickMath(root)
     app.pack(fill="both", expand=True)
     root.update_idletasks()
     root.minsize(max(480, app.winfo_reqwidth()), app.winfo_reqheight())
+    root.geometry("1040x640")
+    root.bind("<Escape>", lambda _: root.attributes("-fullscreen", False))
+    root.bind("<F11>", lambda _: root.attributes("-fullscreen", not root.attributes("-fullscreen")))
     root.mainloop()

@@ -341,16 +341,37 @@ class _RoundView(ttk.Frame):
 
     def _update_timer(self) -> None:
         seconds = ceil(self._round.remaining_seconds)
-        self._timer.configure(text=f"Time  {seconds} s")
         if seconds:
+            self._timer.configure(text=f"Time  {seconds} s")
             self.after(100, self._update_timer)
             return
 
         self._answer.trace_remove("write", self._trace)
-        self._entry.state(["disabled"])
-        self._prompt.configure(text="Round over")
+        self._show_results()
+
+    def _show_results(self) -> None:
+        for widget in self.winfo_children():
+            widget.destroy()
+
+        ttk.Label(self, text="Round results", style="Heading.TLabel").pack(anchor="w")
+        ttk.Label(self, text=f"Total score  {self._round.score}", style="Problem.TLabel").pack(
+            anchor="w", pady=(8, 12)
+        )
+
+        scores = ttk.Frame(self)
+        scores.pack(fill="x")
+        scores.columnconfigure(0, weight=1)
+        ttk.Label(scores, text="Operation").grid(row=0, column=0, sticky="w")
+        ttk.Label(scores, text="Solved").grid(row=0, column=1, sticky="e", padx=(0, 24))
+        ttk.Label(scores, text="Points").grid(row=0, column=2, sticky="e")
+        ttk.Separator(scores).grid(row=1, column=0, columnspan=3, sticky="ew", pady=(3, 5))
+        for row, (operation, solved) in enumerate(self._round.solved_by_operation.items(), start=2):
+            ttk.Label(scores, text=OPERATION_LABELS[operation]).grid(row=row, column=0, sticky="w", pady=1)
+            ttk.Label(scores, text=str(solved)).grid(row=row, column=1, sticky="e", padx=(0, 24), pady=1)
+            ttk.Label(scores, text=str(solved)).grid(row=row, column=2, sticky="e", pady=1)
+
         back = ttk.Button(self, text="Back to settings", command=self._go_back)
-        back.pack(pady=12)
+        back.pack(side="bottom", anchor="e", pady=(12, 0))
         back.focus_set()
 
     def _go_back(self) -> None:

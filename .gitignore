@@ -3,6 +3,10 @@
 /build/
 /dist/
 /output/
+/settings.ini
+/settings.ini.lock
+/leaderboard.sqlite3
+/leaderboard.sqlite3-*
 __pycache__/
 *.py[cod]
 .pytest_cache/

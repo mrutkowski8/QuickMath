@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from math import isqrt
 from random import Random, randint
@@ -100,13 +100,51 @@ def _preset_ranges(
     )
 
 
+def _classic_preset(base: ProblemRanges, max_operand: int, max_factor: int) -> ProblemRanges:
+    operands = IntRange(2, max_operand)
+    factors = IntRange(2, max_factor)
+    return replace(
+        base,
+        addition_left=operands,
+        addition_right=operands,
+        subtraction_left=operands,
+        subtraction_right=operands,
+        multiplication_left=factors,
+        multiplication_right=operands,
+        division_divisor=factors,
+        division_quotient=operands,
+    )
+
+
+DEFAULT_CUSTOM_RANGES = _preset_ranges(addend=10, factor=5, square_base=10, delta_a=2, delta_bc=5)
+
 LIMITS = {
-    Difficulty.EASY: _preset_ranges(addend=10, factor=5, square_base=10, delta_a=2, delta_bc=5),
-    Difficulty.MEDIUM: _preset_ranges(addend=50, factor=10, square_base=20, delta_a=5, delta_bc=10),
-    Difficulty.HARD: _preset_ranges(addend=100, factor=15, square_base=30, delta_a=10, delta_bc=20),
+    Difficulty.EASY: _classic_preset(DEFAULT_CUSTOM_RANGES, max_operand=20, max_factor=6),
+    Difficulty.MEDIUM: _classic_preset(
+        _preset_ranges(addend=50, factor=10, square_base=20, delta_a=5, delta_bc=10),
+        max_operand=50,
+        max_factor=8,
+    ),
+    Difficulty.HARD: _classic_preset(
+        _preset_ranges(addend=100, factor=15, square_base=30, delta_a=10, delta_bc=20),
+        max_operand=100,
+        max_factor=12,
+    ),
 }
 
 ROUND_DURATIONS = (30, 60, 120)
+
+
+def _quadratic_equation(a: int, b: int, c: int) -> str:
+    leading_sign = "−" if a < 0 else ""
+    leading_magnitude = str(abs(a)) if abs(a) != 1 else ""
+    terms = [f"{leading_sign}{leading_magnitude}x²"]
+    for coefficient, variable in ((b, "x"), (c, "")):
+        if coefficient:
+            sign = "+" if coefficient > 0 else "−"
+            magnitude = "" if variable and abs(coefficient) == 1 else str(abs(coefficient))
+            terms.append(f"{sign} {magnitude}{variable}")
+    return " ".join(terms) + " = 0"
 
 
 def generate_problem(
@@ -149,7 +187,7 @@ def generate_problem(
             a = draw_range(ranges.delta_a)
             b = draw_range(ranges.delta_b)
             c = draw_range(ranges.delta_c)
-            return Problem(operation, f"Δ (a = {a}, b = {b}, c = {c})", b**2 - 4 * a * c)
+            return Problem(operation, f"Δ({_quadratic_equation(a, b, c)})", b**2 - 4 * a * c)
 
     raise ValueError("unknown operation")
 
@@ -163,6 +201,7 @@ class GameRound:
         *,
         rng: Random | None = None,
         clock: Callable[[], float] = monotonic,
+        start_immediately: bool = True,
     ) -> None:
         self._operations = tuple(dict.fromkeys(operations))
         if not self._operations:
@@ -177,12 +216,26 @@ class GameRound:
         self._difficulty = difficulty
         self._rng = rng if rng is not None else Random()
         self._clock = clock
+        self._duration_seconds = duration_seconds
+        self._duration = duration
         self._solved_by_operation = dict.fromkeys(self._operations, 0)
         self._current_problem = self._draw_problem()
-        self._deadline = self._clock() + duration
+        self._deadline: float | None = None
+        if start_immediately:
+            self.start()
+
+    def start(self) -> None:
+        if self._deadline is None:
+            self._deadline = self._clock() + self._duration
+
+    @property
+    def duration_seconds(self) -> int:
+        return self._duration_seconds
 
     @property
     def remaining_seconds(self) -> float:
+        if self._deadline is None:
+            return self._duration
         return max(0.0, self._deadline - self._clock())
 
     @property
@@ -202,7 +255,7 @@ class GameRound:
         return sum(self._solved_by_operation.values())
 
     def submit_answer(self, answer: int | str) -> bool:
-        if self.is_over:
+        if self._deadline is None or self.is_over:
             return False
         if isinstance(answer, str):
             try:
